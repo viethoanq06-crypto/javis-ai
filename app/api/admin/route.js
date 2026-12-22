@@ -1,0 +1,2 @@
+import {createClient} from '@supabase/supabase-js';
+export async function GET(req){const token=req.headers.get('authorization')?.replace(/^Bearer /,'');if(!token)return new Response(null,{status:401});const s=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL,process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);const {data:{user}}=await s.auth.getUser(token);if(!user||user.id!==process.env.ADMIN_USER_ID)return new Response(null,{status:403});return Response.json({message:'Quản trị viên đã xác thực. Quản lý tài khoản và mức sử dụng tại Supabase Dashboard.',user:user.id});}
