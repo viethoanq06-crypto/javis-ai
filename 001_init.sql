@@ -1,0 +1,16 @@
+create table if not exists public.items (id uuid primary key default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users(id) on delete cascade, kind text not null check(kind in ('semester','subject','document','flashcard','exam','task','note')), title text not null, body text not null default '', parent_id uuid references public.items(id) on delete cascade, done boolean not null default false, created_at timestamptz not null default now());
+alter table public.items enable row level security;
+revoke all on public.items from anon;
+grant select,insert,update,delete on public.items to authenticated;
+create or replace function public.owns_item(p uuid) returns boolean language sql stable security definer set search_path='' as $$ select exists(select 1 from public.items where id=p and user_id=auth.uid()) $$;
+revoke all on function public.owns_item(uuid) from public;
+grant execute on function public.owns_item(uuid) to authenticated;
+create policy own_items on public.items for all to authenticated using (user_id=auth.uid()) with check (user_id=auth.uid() and (parent_id is null or public.owns_item(parent_id)));
+insert into storage.buckets(id,name,public,file_size_limit) values ('documents','documents',false,10485760) on conflict(id) do nothing;
+create policy own_files on storage.objects for all to authenticated using(bucket_id='documents' and (storage.foldername(name))[1]=auth.uid()::text) with check(bucket_id='documents' and (storage.foldername(name))[1]=auth.uid()::text);
+create table if not exists public.ai_usage(user_id uuid references auth.users(id) on delete cascade, day date, calls integer not null default 0, primary key(user_id,day));
+alter table public.ai_usage enable row level security;
+revoke all on public.ai_usage from anon,authenticated;
+create or replace function public.consume_ai() returns boolean language plpgsql security definer set search_path='' as $$ declare n integer; begin if auth.uid() is null then return false; end if; insert into public.ai_usage values(auth.uid(),current_date,1) on conflict(user_id,day) do update set calls=public.ai_usage.calls+1 where public.ai_usage.calls<10 returning calls into n; return n is not null; end $$;
+revoke all on function public.consume_ai() from public;
+grant execute on function public.consume_ai() to authenticated;
